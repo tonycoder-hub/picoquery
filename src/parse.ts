@@ -69,6 +69,8 @@ export function parse(input: string, options?: ParseOptions): ParsedQuery {
   const charDelimiter =
     typeof delimiter === 'string' ? delimiter.charCodeAt(0) : delimiter;
   const isJsNestingSyntax = nestingSyntax === 'js';
+  const isBracketNesting =
+    nesting && (nestingSyntax === 'index' || isJsNestingSyntax);
 
   // Optimization: Use new Empty() instead of Object.create(null) for performance
   // v8 has a better optimization for initializing functions compared to Object
@@ -99,11 +101,28 @@ export function parse(input: string, options?: ParseOptions): ParsedQuery {
   let c = 0;
   let arrayRepeatBracketIndex = -1;
   let prevIndex = -1;
+  let prevStart = -1;
   let prevChar = -1;
+  let charStart = 0;
 
   // Have a boundary of input.length + 1 to access last pair inside the loop.
   for (let i = 0; i < inputLength + 1; i++) {
     c = i !== inputLength ? input.charCodeAt(i) : charDelimiter;
+    charStart = i;
+
+    // Treat percent-encoded brackets (`%5B`, `%5D`) in keys as brackets
+    if (
+      c === 37 &&
+      isBracketNesting &&
+      equalityIndex <= startingIndex &&
+      input.charCodeAt(i + 1) === 53
+    ) {
+      const next = input.charCodeAt(i + 2) | 32;
+      if (next === 98 || next === 100) {
+        c = next === 98 ? 91 : 93;
+        i += 2;
+      }
+    }
 
     // Handle '&' and end of line to pass the current values to result
     if (c === charDelimiter) {
@@ -190,7 +209,7 @@ export function parse(input: string, options?: ParseOptions): ParsedQuery {
     else if (c === 93) {
       if (arrayRepeat && arrayRepeatSyntax === 'bracket') {
         if (prevChar === 91) {
-          arrayRepeatBracketIndex = prevIndex;
+          arrayRepeatBracketIndex = prevStart;
         }
       }
 
@@ -203,7 +222,7 @@ export function parse(input: string, options?: ParseOptions): ParsedQuery {
           keyChunk = computeKeySlice(
             input,
             keySeparatorIndex + 1,
-            i,
+            charStart,
             keyHasPlus,
             shouldDecodeKey
           );
@@ -239,7 +258,7 @@ export function parse(input: string, options?: ParseOptions): ParsedQuery {
           keyChunk = computeKeySlice(
             input,
             keySeparatorIndex + 1,
-            i,
+            charStart,
             keyHasPlus,
             shouldDecodeKey
           );
@@ -276,7 +295,7 @@ export function parse(input: string, options?: ParseOptions): ParsedQuery {
           keyChunk = computeKeySlice(
             input,
             keySeparatorIndex + 1,
-            i,
+            charStart,
             keyHasPlus,
             shouldDecodeKey
           );
@@ -330,6 +349,7 @@ export function parse(input: string, options?: ParseOptions): ParsedQuery {
     }
 
     prevIndex = i;
+    prevStart = charStart;
     prevChar = c;
   }
 
